@@ -26,10 +26,56 @@ _STATUS_HTML = """<!doctype html>
     </div>
     <div class="topbar-meta">
       <span id="version" class="version-badge" aria-label="Router version" aria-live="polite"></span>
+      <button id="guide-button" type="button" class="guide-button" aria-haspopup="dialog" aria-controls="guide-dialog">First-time guide</button>
       <button id="update-button" type="button" disabled aria-describedby="update-warning">Check for updates</button>
       <span class="readonly">Status &amp; connection checks</span>
     </div>
   </header>
+  <dialog id="guide-dialog" class="guide-dialog" aria-labelledby="guide-title">
+    <div class="guide-head"><h2 id="guide-title">First-time guide</h2>
+      <button id="guide-close-button" type="button" aria-label="Close the first-time guide">Close</button></div>
+    <div class="guide-body">
+      <p>This router gives every app one address for all of your models. Apps talk to it with the Ollama API or the OpenAI API; the router picks the best backend that can answer, retries elsewhere if that backend fails, and streams the answer back. This page only shows status. Nothing here downloads or runs a model unless you ask it to.</p>
+      <h3>1. Is the router up?</h3>
+      <p>The strip at the top of this page says so, and so does <code>GET /healthz</code>. Your router is reachable at <code id="guide-origin">http://ROUTER_IP:8088</code>. Other machines use that address, never <code>0.0.0.0</code> or <code>localhost</code>.</p>
+      <h3>2. Does it have a model?</h3>
+      <p>Look at <strong>Listed model copies</strong> under Network summary. If it is 0, start Ollama or LM Studio on this machine, which is found automatically, or on another machine and save that machine’s IP address under <strong>Saved backend addresses</strong> after unlocking this page. Cloud providers join when their key is set in <code>router.env</code>, for example <code>OPENAI_API_KEY</code>.</p>
+      <h3>3. Send your first request</h3>
+      <p>Run this from any machine that can reach the router. The model name <code>auto</code> lets the router choose.</p>
+      <pre class="guide-code"><code id="guide-curl-openai">curl -sS http://ROUTER_IP:8088/v1/chat/completions \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer YOUR_ROUTER_API_KEY' \\
+  -d '{"model": "auto", "messages": [{"role": "user", "content": "Say hello in one sentence."}]}'</code></pre>
+      <div class="guide-code-actions"><button id="guide-copy-openai" type="button" class="guide-copy">Copy</button></div>
+      <p class="guide-note">The same request through the Ollama API, which Home Assistant uses:</p>
+      <pre class="guide-code"><code id="guide-curl-ollama">curl -sS http://ROUTER_IP:8088/api/chat \\
+  -H 'Content-Type: application/json' \\
+  -H 'Authorization: Bearer YOUR_ROUTER_API_KEY' \\
+  -d '{"model": "auto", "messages": [{"role": "user", "content": "Say hello in one sentence."}], "stream": false}'</code></pre>
+      <div class="guide-code-actions"><button id="guide-copy-ollama" type="button" class="guide-copy">Copy</button></div>
+      <p class="guide-note">List the model names this router offers:</p>
+      <pre class="guide-code"><code id="guide-curl-models">curl -sS -H 'Authorization: Bearer YOUR_ROUTER_API_KEY' http://ROUTER_IP:8088/v1/models</code></pre>
+      <div class="guide-code-actions"><button id="guide-copy-models" type="button" class="guide-copy">Copy</button></div>
+      <h3>Where is my key?</h3>
+      <p id="guide-key-help">On the router machine, in <code>~/.config/llm-router/router.env</code>, as <code>LLM_ROUTER_GATEWAY_API_KEY</code>. Replace <code>YOUR_ROUTER_API_KEY</code> above with it. The same key unlocks the details on this page. Keep it off untrusted networks.</p>
+      <p id="guide-keyless-help" hidden>This router runs without a key, so the commands above need no Authorization header. Anyone who can reach its address can use it, and the saved-address, settings, and update controls on this page stay disabled. To protect it, set <code>LLM_ROUTER_GATEWAY_API_KEY</code> in <code>router.env</code> and restart the service.</p>
+      <h3>Model names</h3>
+      <ul>
+        <li><code>auto</code> ranks by quality. <code>auto:latency</code> prefers speed, which suits a voice assistant. <code>auto:cost</code>, <code>auto:balanced</code>, <code>auto:local</code>, and <code>auto:cloud</code> shift the preference.</li>
+        <li><code>MODEL-ha</code> is one model wherever it runs, with failover between copies. <code>MODEL-machine</code> tries that machine first. The full list is at <code>/v1/models</code> and <code>/api/tags</code>.</li>
+      </ul>
+      <h3>Connect an app</h3>
+      <ul>
+        <li><strong>Home Assistant</strong>: add the Ollama integration with URL <code id="guide-origin-ha">http://ROUTER_IP:8088</code>, the router key as the API key, and model <code>auto</code> or a fast model’s <code>-ha</code> name.</li>
+        <li><strong>OpenAI-compatible apps</strong>: base URL <code id="guide-origin-v1">http://ROUTER_IP:8088/v1</code>, with the router key as the API key.</li>
+        <li><strong>Claude Code</strong>: set <code>ANTHROPIC_BASE_URL</code> to <code id="guide-origin-anthropic">http://ROUTER_IP:8088</code>, <code>ANTHROPIC_API_KEY</code> to the router key, and <code>ANTHROPIC_MODEL</code> to a model name from the list.</li>
+        <li><strong>Codex</strong>: add a provider in <code>~/.codex/config.toml</code> with <code>base_url</code> ending in <code>/v1</code> and <code>wire_api = "responses"</code>.</li>
+      </ul>
+      <h3>When something fails</h3>
+      <p>Unlock this page and read <strong>Recent failed requests</strong> under Client traffic. It names the model the app asked for and the router’s own reason. On the router machine, <code>journalctl --user -u llm-router.service -f</code> follows the log. Settings live in <code>router.env</code>; run <code>systemctl --user restart llm-router.service</code> after editing it.</p>
+      <p class="guide-note">Full documentation: <a href="https://github.com/bouldinnathan/source-agnostic-llm-router" target="_blank" rel="noopener noreferrer">github.com/bouldinnathan/source-agnostic-llm-router</a></p>
+    </div>
+  </dialog>
   <main id="main">
     <section class="heading" aria-labelledby="page-title">
       <div><p class="eyebrow">Your models, one connection</p>
@@ -339,6 +385,8 @@ main{max-width:1400px;margin:auto;padding:38px 24px 24px}.heading,.section-headi
 @media(max-width:900px){.traffic-tiles{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:600px){.about-body dl{grid-template-columns:1fr;gap:4px}.about-body dd{margin-bottom:8px}}
 @media(max-width:500px){.traffic-tiles{grid-template-columns:1fr;padding:0 16px 16px}.traffic-chart-wrap{padding:0 16px 16px}.traffic-message{padding:0 16px 14px}.card-summary-meta{display:block;margin:4px 0 0;white-space:normal}}
+.guide-dialog{border:1px solid var(--line);border-radius:14px;padding:0;width:min(760px,calc(100vw - 32px));max-height:min(88vh,980px);color:var(--ink);background:var(--surface);box-shadow:0 24px 60px rgba(20,37,61,.28)}.guide-dialog::backdrop{background:rgba(20,37,61,.55)}.guide-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 24px;border-bottom:1px solid var(--line)}.guide-body{padding:4px 24px 24px;max-height:min(76vh,860px);overflow:auto}.guide-body h3{margin:20px 0 6px;font-size:15px}.guide-body p,.guide-body li{font-size:14px}.guide-body ul{margin:6px 0 0;padding-left:22px}.guide-body li+li{margin-top:6px}.guide-code{margin:10px 0 0;padding:12px 14px;background:var(--navy);color:#e8eef7;border-radius:10px;overflow:auto;font-size:12.5px;line-height:1.55;white-space:pre}.guide-code code{font-size:inherit;color:inherit;overflow-wrap:normal}.guide-code-actions{display:flex;justify-content:flex-end;margin-top:6px}.guide-copy{padding:5px 10px;font-size:12px}.guide-note{color:var(--muted);font-size:13px;margin-top:10px}
+@media(max-width:500px){.guide-head,.guide-body{padding-left:16px;padding-right:16px}}
 """
 
 
@@ -2076,6 +2124,57 @@ STATUS_JS = r"""
     if (resizeTimer !== null) clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => { resizeTimer = null; drawTraffic(); }, 150);
   });
+  const guideOrigin = () => safeOrigin(window.location.origin) || "http://ROUTER_IP:8088";
+  function fillGuide() {
+    const origin = guideOrigin();
+    const auth = authRequired ? "  -H 'Authorization: Bearer YOUR_ROUTER_API_KEY' \\\n" : "";
+    const body = '{"model": "auto", "messages": [{"role": "user", "content": "Say hello in one sentence."}]';
+    text("guide-curl-openai", `curl -sS ${origin}/v1/chat/completions \\\n  -H 'Content-Type: application/json' \\\n${auth}  -d '${body}}'`);
+    text("guide-curl-ollama", `curl -sS ${origin}/api/chat \\\n  -H 'Content-Type: application/json' \\\n${auth}  -d '${body}, "stream": false}'`);
+    text("guide-curl-models", `curl -sS ${authRequired ? "-H 'Authorization: Bearer YOUR_ROUTER_API_KEY' " : ""}${origin}/v1/models`);
+    text("guide-origin", origin);
+    text("guide-origin-ha", origin);
+    text("guide-origin-anthropic", origin);
+    text("guide-origin-v1", `${origin}/v1`);
+    el("guide-key-help").hidden = !authRequired;
+    el("guide-keyless-help").hidden = authRequired;
+  }
+  function openGuide() {
+    fillGuide();
+    const dialog = el("guide-dialog");
+    if (typeof dialog.showModal === "function") { if (!dialog.open) dialog.showModal(); }
+    else dialog.open = true;
+  }
+  function closeGuide() {
+    const dialog = el("guide-dialog");
+    if (typeof dialog.close === "function") dialog.close(); else dialog.open = false;
+  }
+  function copyGuide(buttonId, sourceId) {
+    const node = el(sourceId);
+    const done = (label) => { text(buttonId, label); setTimeout(() => text(buttonId, "Copy"), 2500); };
+    const select = () => {
+      if (typeof document.createRange !== "function" || typeof window.getSelection !== "function") return false;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return true;
+    };
+    // The clipboard API needs HTTPS or localhost; on a plain-HTTP LAN page the text is selected instead.
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(node.textContent).then(() => done("Copied"), () => done(select() ? "Selected, press Ctrl+C" : "Copy failed"));
+      return;
+    }
+    done(select() ? "Selected, press Ctrl+C" : "Copy failed");
+  }
+  el("guide-button").addEventListener("click", openGuide);
+  el("guide-close-button").addEventListener("click", closeGuide);
+  el("guide-dialog").addEventListener("click", (event) => { if (event.target === el("guide-dialog")) closeGuide(); });
+  for (const [buttonId, sourceId] of [["guide-copy-openai", "guide-curl-openai"], ["guide-copy-ollama", "guide-curl-ollama"], ["guide-copy-models", "guide-curl-models"]]) {
+    el(buttonId).addEventListener("click", () => copyGuide(buttonId, sourceId));
+  }
+  fillGuide();
   text("router-origin", safeOrigin(window.location.origin) || "Current server");
   apiKey = consumeURLKey();
   authControls(apiKey ? "Checking your URL key…" : undefined);

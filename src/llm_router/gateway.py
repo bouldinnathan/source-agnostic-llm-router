@@ -51,7 +51,7 @@ from .wire import (
     anthropic_session_hint, anthropic_token_estimate, responses_completion, responses_error, responses_query_fields,
 )
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 # A streaming client hears from the router at least this often while a backend
 # is silent (loading a model, evaluating a long prompt), so idle-connection
 # timeouts in proxies and client libraries do not cut a slow start short.

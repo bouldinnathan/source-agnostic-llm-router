@@ -569,3 +569,63 @@ def test_dashboard_records_why_client_requests_failed_without_prompts(monkeypatc
     for item in failures:
         assert set(item) == {"at", "api", "model", "status", "kind", "detail"}
     assert "private" not in json.dumps(failures)
+
+
+@pytest.mark.parametrize("api_key_required", [False, True])
+def test_first_time_guide_is_public_and_sits_beside_the_version(api_key_required: bool) -> None:
+    from llm_router.status_page import STATUS_JS, render_status_html
+
+    html = render_status_html(api_key_required=api_key_required)
+    void_tags = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+
+    class GuideLocator(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.stack: list[tuple[str, dict[str, str | None]]] = []
+            self.topbar_ids: list[str] = []
+            self.locations: dict[str, list[tuple[str, dict[str, str | None]]]] = {}
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            attributes = dict(attrs)
+            current = (tag, attributes)
+            in_topbar_meta = any("topbar-meta" in (a.get("class") or "").split() for _, a in self.stack)
+            if in_topbar_meta and attributes.get("id"):
+                self.topbar_ids.append(attributes["id"] or "")
+            if attributes.get("id") in {"guide-button", "guide-dialog"}:
+                self.locations[attributes["id"] or ""] = [*self.stack, current]
+            if tag not in void_tags:
+                self.stack.append(current)
+
+        def handle_endtag(self, tag: str) -> None:
+            for index in range(len(self.stack) - 1, -1, -1):
+                if self.stack[index][0] == tag:
+                    del self.stack[index:]
+                    break
+
+    locator = GuideLocator()
+    locator.feed(html)
+
+    # The button follows the version badge in the public top bar and is never behind the key.
+    assert locator.topbar_ids[:2] == ["version", "guide-button"]
+    button = locator.locations["guide-button"]
+    assert button[-1][0] == "button"
+    assert any(tag == "header" and "topbar" in (attrs.get("class") or "").split() for tag, attrs in button)
+    assert all(attrs.get("id") != "details" and "hidden" not in attrs for _, attrs in button)
+
+    # The guide is a native dialog directly under <body>, outside <main> and the locked details.
+    dialog = locator.locations["guide-dialog"]
+    assert dialog[-1][0] == "dialog"
+    assert [tag for tag, _ in dialog] == ["html", "body", "dialog"]
+    assert "hidden" not in dialog[-1][1]
+
+    # It explains the first request with real router endpoints and the automatic model name.
+    assert "/v1/chat/completions" in html
+    assert "/api/chat" in html
+    assert '"model": "auto"' in html
+    assert "LLM_ROUTER_GATEWAY_API_KEY" in html
+    assert "router.env" in html
+    assert "onclick" not in html, "Handlers live in app.js so the strict CSP keeps working"
+    # The page script fills the commands with this page's own origin and drops the key line when no key is set.
+    assert "guide-curl-openai" in STATUS_JS
+    assert "window.location.origin" in STATUS_JS
+    assert "guide-keyless-help" in STATUS_JS

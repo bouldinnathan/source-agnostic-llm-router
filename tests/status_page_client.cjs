@@ -2332,8 +2332,58 @@ async function updateStatusValidationAndSafeRendering() {
   }
 }
 
+async function firstTimeGuideIsPublicAndUsesThisOrigin() {
+  const header = markup.match(/<header\b[^>]*class="topbar"[^>]*>([\s\S]*?)<\/header>/)[1];
+  const versionAt = header.indexOf('id="version"');
+  const guideAt = header.indexOf('id="guide-button"');
+  assert.ok(versionAt >= 0 && guideAt > versionAt && guideAt < header.indexOf('id="update-button"'), "The guide button sits right after the version badge in the public top bar");
+  assert.ok(/<dialog\b[^>]*id="guide-dialog"/.test(markup), "The guide is a native dialog");
+  assert.ok(markup.indexOf('id="guide-dialog"') < markup.indexOf('<main id="main">'), "The guide lives outside the locked details");
+  for (const authRequired of [true, false]) {
+    const app = harness(authRequired);
+    const before = app.allRequests.length;
+    app.element("guide-button").events.click();
+    assert.equal(app.element("guide-dialog").open, true);
+    assert.equal(app.allRequests.length, before, "Opening the guide never calls the router");
+    const openai = app.element("guide-curl-openai").textContent;
+    const ollama = app.element("guide-curl-ollama").textContent;
+    const models = app.element("guide-curl-models").textContent;
+    assert.match(openai, /^curl -sS http:\/\/router\.example:8088\/v1\/chat\/completions \\\n  -H 'Content-Type: application\/json' \\\n/);
+    assert.match(openai, /"model": "auto"/);
+    assert.match(ollama, /^curl -sS http:\/\/router\.example:8088\/api\/chat \\\n/);
+    assert.match(ollama, /"stream": false/);
+    assert.match(models, /http:\/\/router\.example:8088\/v1\/models$/);
+    for (const command of [openai, ollama, models]) {
+      assert.equal(/Authorization: Bearer YOUR_ROUTER_API_KEY/.test(command), authRequired, "The key header appears only when the gateway has a key");
+      assert.doesNotMatch(command, /0\.0\.0\.0|ROUTER_IP|localhost/, "Commands use the address this page was opened on");
+    }
+    assert.equal(app.element("guide-origin").textContent, "http://router.example:8088");
+    assert.equal(app.element("guide-origin-ha").textContent, "http://router.example:8088");
+    assert.equal(app.element("guide-origin-anthropic").textContent, "http://router.example:8088");
+    assert.equal(app.element("guide-origin-v1").textContent, "http://router.example:8088/v1");
+    assert.equal(app.element("guide-key-help").hidden, !authRequired);
+    assert.equal(app.element("guide-keyless-help").hidden, authRequired);
+    app.element("guide-close-button").events.click();
+    assert.equal(app.element("guide-dialog").open, false);
+    app.element("guide-copy-openai").events.click();
+    assert.equal(app.element("guide-copy-openai").textContent, "Copy failed", "Without a clipboard or selection API the button reports it instead of throwing");
+    app.expire(2500);
+    assert.equal(app.element("guide-copy-openai").textContent, "Copy");
+    if (authRequired) {
+      // Unlocking and locking leave the guide as it is: it never depends on the key.
+      app.enterKey("secret-key");
+      await reply(app.requests.at(-1), 200, snapshot());
+      app.element("guide-button").events.click();
+      assert.equal(app.element("guide-curl-openai").textContent, openai);
+      assert.doesNotMatch(app.element("guide-curl-openai").textContent, /secret-key/, "The entered key is never written into the example");
+      app.lock();
+      assert.equal(app.element("guide-curl-openai").textContent, openai);
+    }
+  }
+}
+
 (async () => {
-  for (const test of [publicReadiness, topbarVersionTracksCurrentSnapshot, nonoverlapAndNetworkFailure, authenticationAndSafeRendering, lockLateResponsesAndRejectedKeys, keySwitchRace, timeoutAndPageRestore, safeRouterAndBackendLinks, selfTestIsExplicitAndIndependent, selfTestFailuresAndSafeRendering, selfTestPrivacyAndRaceGuards, selfTestAuthenticationFailure, savedHostLifecycle, savedHostsRestoreAndRequireAuthentication, savedHostFailuresAndSafeRendering, savedHostPrivacyAndRaceGuards, savedHostAuthRejectionAndTimeout, savedHostModelCatalogs, savedHostCatalogEmptyErrorTruncatedAndLegacy, savedHostCatalogEscapingAndValidation, savedHostCatalogStaleAndPrivate, publicCachedSummary, urlKeyBootstrapAndImmediateScrub, urlKeyInvalidAmbiguousAndCleanupFailure, urlKeyAuthenticationFailureAndPageRestore, liveFragmentKeyUnlockAndNavigation, liveFragmentKeyInvalidAndCleanupFailure, liveFragmentKeyCancelsOldSession, performanceIsPassiveAndPerDeployment, performanceUnknownZeroAndMissingTimings, performanceEmptyOlderAndUnavailableStorage, performanceEscapingAndPrivateStateClearing, performanceLateBodyAndNewSessionGuards, savedHostRoutingStatesAndSafeDetails, savedHostSaveEnrollmentAndRouterRefresh, savedHostSnapshotPollingIsAuthenticatedAndReadOnly, savedHostEnrollmentMutationRaceGuards, collapsiblePanelsAndSavedHostResults, trafficTilesChartAndWindows, routingSettingsCheckboxesAndRaces, aliasConflictsAreExplained, recentFailuresShowTheRouterDiagnosis]) {
+  for (const test of [publicReadiness, topbarVersionTracksCurrentSnapshot, nonoverlapAndNetworkFailure, authenticationAndSafeRendering, lockLateResponsesAndRejectedKeys, keySwitchRace, timeoutAndPageRestore, safeRouterAndBackendLinks, selfTestIsExplicitAndIndependent, selfTestFailuresAndSafeRendering, selfTestPrivacyAndRaceGuards, selfTestAuthenticationFailure, savedHostLifecycle, savedHostsRestoreAndRequireAuthentication, savedHostFailuresAndSafeRendering, savedHostPrivacyAndRaceGuards, savedHostAuthRejectionAndTimeout, savedHostModelCatalogs, savedHostCatalogEmptyErrorTruncatedAndLegacy, savedHostCatalogEscapingAndValidation, savedHostCatalogStaleAndPrivate, publicCachedSummary, urlKeyBootstrapAndImmediateScrub, urlKeyInvalidAmbiguousAndCleanupFailure, urlKeyAuthenticationFailureAndPageRestore, liveFragmentKeyUnlockAndNavigation, liveFragmentKeyInvalidAndCleanupFailure, liveFragmentKeyCancelsOldSession, performanceIsPassiveAndPerDeployment, performanceUnknownZeroAndMissingTimings, performanceEmptyOlderAndUnavailableStorage, performanceEscapingAndPrivateStateClearing, performanceLateBodyAndNewSessionGuards, savedHostRoutingStatesAndSafeDetails, savedHostSaveEnrollmentAndRouterRefresh, savedHostSnapshotPollingIsAuthenticatedAndReadOnly, savedHostEnrollmentMutationRaceGuards, collapsiblePanelsAndSavedHostResults, trafficTilesChartAndWindows, routingSettingsCheckboxesAndRaces, aliasConflictsAreExplained, recentFailuresShowTheRouterDiagnosis, firstTimeGuideIsPublicAndUsesThisOrigin]) {
     await test();
     console.log(`PASS ${test.name}`);
   }
