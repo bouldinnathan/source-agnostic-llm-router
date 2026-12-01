@@ -7,8 +7,10 @@ from importlib.metadata import entry_points
 from typing import Any
 
 from ..errors import ConfigError
+from ..images import COMFYUI_ADAPTER
 from .anthropic import AnthropicMessagesAdapter
 from .base import Adapter
+from .comfyui import ComfyUIAdapter
 from .gemini import GeminiGenerateContentAdapter
 from .generic import GenericJSONAdapter
 from .ollama import OllamaChatAdapter
@@ -25,6 +27,7 @@ BUILTIN_ADAPTERS: dict[str, type[Any]] = {
     "ollama-chat": OllamaChatAdapter,
     "ollama": OllamaChatAdapter,
     "generic-json": GenericJSONAdapter,
+    COMFYUI_ADAPTER: ComfyUIAdapter,
 }
 
 

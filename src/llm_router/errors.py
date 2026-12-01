@@ -49,6 +49,7 @@ class UpstreamFailure:
     retryable: bool
     status_code: int | None = None
     kind: str = "other"
+    failover: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -60,6 +61,8 @@ class UpstreamFailure:
         }
         if self.status_code is not None:
             payload["status_code"] = self.status_code
+        if not self.failover:
+            payload["failover"] = False
         return payload
 
 
@@ -73,12 +76,14 @@ class UpstreamError(RouterError):
         retryable: bool = True,
         status_code: int | None = None,
         kind: str | None = None,
+        failover: bool = True,
     ) -> None:
         super().__init__(reason)
         self.reason = reason
         self.retryable = retryable
         self.status_code = status_code
         self.kind = classify_failure(kind, status_code=status_code, retryable=retryable)
+        self.failover = failover
 
 
 class StreamInterrupted(RouterError):

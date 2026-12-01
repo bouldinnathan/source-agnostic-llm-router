@@ -243,3 +243,35 @@ priority = 9
 capabilities = { general = 0.75, reasoning = 0.68, coding = 0.90, structured_output = 0.72 }
 tags = ["local", "coding", "private", "replica"]
 enabled = false
+
+# Optional ComfyUI configuration. The JSON files are ComfyUI Export (API)
+# graphs alongside router.toml. Replace the input bindings with your node IDs.
+# A deployment with both workflows can generate and edit under the same alias.
+# [endpoints.image-gpu]
+# adapter = "comfyui"
+# base_url = "http://127.0.0.1:8188"
+# machine_id = "image-gpu"
+# timeout_seconds = 180
+# max_concurrent_requests = 1
+#
+# [[models]]
+# id = "artist-image-gpu"
+# endpoint = "image-gpu"
+# upstream_model = "artist"
+# tags = ["local"]
+#
+# [models.image_workflows.generate]
+# file = "generate.api.json"
+# prompt = "6.text"
+# width = "5.width"
+# height = "5.height"
+# batch_size = "5.batch_size"
+# seed = "3.seed"
+# output_node = "9"
+#
+# [models.image_workflows.edit]
+# file = "edit.api.json"
+# prompt = "6.text"
+# images = ["10.image"]
+# seed = "3.seed"
+# output_node = "9"

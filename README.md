@@ -73,6 +73,7 @@ The same router speaks the Ollama API (`/api/chat`, `/api/tags`), the OpenAI Cha
 | Ollama or LM Studio on the router machine | Nothing. Every port the machine listens on is checked. |
 | Ollama or LM Studio on another machine | Unlock `/status` and save its IP or hostname under **Saved backend addresses**, or set `LLM_ROUTER_DISCOVERY_URLS` in `router.env`. |
 | vLLM, llama.cpp, LocalAI, Jan, other OpenAI-compatible servers | Same as above. Local instances on their usual ports are found automatically. |
+| ComfyUI | Add a `comfyui` endpoint and an exported image workflow in `router.toml`. See [ComfyUI image generation and editing](docs/REFERENCE.md#comfyui-image-generation-and-editing). |
 | OpenAI, Anthropic, Gemini, OpenRouter, Groq, Together, Mistral, xAI, DeepSeek | Put the provider's key in `router.env`, for example `OPENAI_API_KEY=…`, and restart. |
 | Another llm-router | `LLM_ROUTER_PEERS="serverroom@192.168.37.37"`. Its whole fleet appears here under the same names. |
 
@@ -102,6 +103,8 @@ Requests that carry tools go only to tool-capable models. Streaming clients rece
 - **OpenAI-compatible apps** (Open WebUI, Hermes, OpenClaw, SDKs): base URL `http://ROUTER_IP:8088/v1`, API key = the router key.
 - **Claude Code**: `ANTHROPIC_BASE_URL=http://ROUTER_IP:8088`, `ANTHROPIC_API_KEY` = the router key, `ANTHROPIC_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL` = router model names.
 - **Codex**: in `~/.codex/config.toml` add a provider with `base_url = "http://ROUTER_IP:8088/v1"` and `wire_api = "responses"`, select it with `model_provider`, and set `model` to a router name.
+
+For **Open WebUI image generation**, add an OpenAI-compatible image connection with the same `/v1` base URL and router key. Set its model to `auto:image` or a configured image alias. The gateway accepts `POST /v1/images/generations` and `POST /v1/images/edits` for [ComfyUI workflows](docs/REFERENCE.md#comfyui-image-generation-and-editing).
 
 ## Status page
 

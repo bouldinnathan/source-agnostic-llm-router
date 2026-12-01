@@ -32,6 +32,7 @@ from .aliases import DEPLOYMENT_PREFIX, ModelAlias, alias_conflicts, build_alias
 from .discovery import DiscoveryReport, DiscoverySettings, ProbeResult, merge_router_configs
 from .errors import AllModelsFailed, NoEligibleModel, RequestError, RouterError, StreamInterrupted
 from .health import probe_endpoints
+from .image_wire import IMAGE_AUTO_MODEL, image_completion, image_query_fields
 from .inference_jobs import InferenceJobError, InferenceJobs, Runner
 from .inference_test import run_inference_checks
 from .metrics import MetricsStore
@@ -51,7 +52,7 @@ from .wire import (
     anthropic_session_hint, anthropic_token_estimate, responses_completion, responses_error, responses_query_fields,
 )
 
-VERSION = "0.10.0"
+VERSION = "0.12.0"
 # A streaming client hears from the router at least this often while a backend
 # is silent (loading a model, evaluating a long prompt), so idle-connection
 # timeouts in proxies and client libraries do not cut a slow start short.
@@ -461,14 +462,14 @@ class RouterGateway:
                     ),
                 })
             available = {model["deployment"] for model in models if model["state"] == "available"}
-            advertised = set(_advertised_aliases(router))
-            for name, alias in build_aliases(router.config).items():
+            catalogs = (build_aliases(router.config), build_aliases(router.config, images=True))
+            for name, alias in (item for catalog in catalogs for item in catalog.items()):
                 aliases.append({
                     "name": name,
                     "kind": alias.kind,
                     "available": bool(available.intersection(alias.deployment_ids)),
                     "deployments": len(alias.deployment_ids),
-                    "advertised": name in advertised,
+                    "advertised": alias.kind == "ha" or router.settings.advertise_machine_aliases,
                 })
         if status["ready"]:
             notice = (
@@ -1343,6 +1344,10 @@ def create_app(
         except GatewayUnavailable as exc:
             return _openai_error(str(exc), 503, "router_unavailable")
         now = int(time.time())
+        image_aliases = _advertised_aliases(router, images=True)
+        models = [*VIRTUAL_MODELS, *_advertised_aliases(router)]
+        if image_aliases:
+            models.extend((IMAGE_AUTO_MODEL, *image_aliases))
         return JSONResponse(
             {
                 "object": "list",
@@ -1353,10 +1358,49 @@ def create_app(
                         "created": now,
                         "owned_by": "llm-router",
                     }
-                    for model in (*VIRTUAL_MODELS, *_advertised_aliases(router))
+                    for model in dict.fromkeys(models)
                 ],
             }
         )
+
+    async def openai_images(request: Request) -> Response:
+        denied = _authorize(request, openai=True)
+        if denied:
+            return denied
+        model = "unknown"
+        edit = request.url.path.endswith("/edits")
+        api = "image-edit" if edit else "image-generation"
+        try:
+            model, prompt, job = await image_query_fields(request, edit=edit)
+            hops = _hops(request)
+            router = await service.router()
+            strategy, alias = _resolve_model(router, model, images=True)
+            session = _session_key(request, model, [])
+            query = QueryRequest.from_prompt(
+                prompt, strategy=strategy, image=job, hops=hops,
+                preferred_tags=VIRTUAL_PREFERRED_TAGS.get(model, ()),
+                session_key=f"image:{session}" if session else None,
+            )
+            if alias is not None:
+                query = alias.apply(query)
+            finished = _track(service)
+            try:
+                completion = await router.complete(query)
+                return JSONResponse(image_completion(completion))
+            finally:
+                finished()
+        except (ValueError, RequestError) as exc:
+            _record_failure(service, api, model, exc, 400)
+            return _openai_error(str(exc), 400, "invalid_request_error")
+        except (GatewayUnavailable, AllModelsFailed, NoEligibleModel) as exc:
+            _record_failure(service, api, model, exc, 503)
+            return _openai_error(str(exc), 503, "router_unavailable")
+        except RouterError as exc:
+            _record_failure(service, api, model, exc, 502)
+            return _openai_error(str(exc), 502, "upstream_error")
+        except Exception as exc:
+            _record_failure(service, api, model, exc, 500)
+            return _openai_error(_safe_exception(exc), 500, "internal_error")
 
     async def openai_chat(request: Request) -> Response:
         denied = _authorize(request, openai=True)
@@ -1534,6 +1578,8 @@ def create_app(
         Route("/api/ps", ollama_ps, methods=["GET"]),
         Route("/api/chat", ollama_chat, methods=["POST"]),
         Route("/v1/models", openai_models, methods=["GET"]),
+        Route("/v1/images/generations", openai_images, methods=["POST"]),
+        Route("/v1/images/edits", openai_images, methods=["POST"]),
         Route("/v1/chat/completions", openai_chat, methods=["POST"]),
         Route("/v1/responses", openai_responses, methods=["POST"]),
         Route("/v1/messages", anthropic_messages, methods=["POST"]),
@@ -1825,9 +1871,9 @@ def _messages_have_images(messages: list[Any]) -> bool:
     return False
 
 
-def _advertised_aliases(router: LLMRouter) -> dict[str, ModelAlias]:
+def _advertised_aliases(router: LLMRouter, *, images: bool = False) -> dict[str, ModelAlias]:
     """Names shown to clients; every generated alias still resolves when requested."""
-    aliases = build_aliases(router.config)
+    aliases = build_aliases(router.config, images=images)
     if router.settings.advertise_machine_aliases:
         return aliases
     return {name: alias for name, alias in aliases.items() if alias.kind == "ha"}
@@ -1837,7 +1883,9 @@ def _ollama_models(router: LLMRouter) -> list[dict[str, Any]]:
     now = _timestamp()
     aliases = _advertised_aliases(router)
     def largest_context(name: str) -> int:
-        members = aliases[name].models if name in aliases else router.config.models
+        members = aliases[name].models if name in aliases else tuple(
+            model for model in router.config.models if not model.image_workflows
+        )
         return max((model.context_window for model in members if model.enabled), default=8192)
     return [
         {
@@ -1859,16 +1907,18 @@ def _ollama_models(router: LLMRouter) -> list[dict[str, Any]]:
     ]
 
 
-def _resolve_model(router: LLMRouter, name: str) -> tuple[str, ModelAlias | None]:
+def _resolve_model(router: LLMRouter, name: str, *, images: bool = False) -> tuple[str, ModelAlias | None]:
+    if images and name == IMAGE_AUTO_MODEL:
+        return router.config.policy.default_strategy, None
     if name in VIRTUAL_MODELS:
         return VIRTUAL_MODELS[name], None
     if name.startswith(DEPLOYMENT_PREFIX):
         # A peer gateway forwarding to exactly one of our deployments.
-        pinned = deployment_alias(router.config, name[len(DEPLOYMENT_PREFIX):])
+        pinned = deployment_alias(router.config, name[len(DEPLOYMENT_PREFIX):], images=images)
         if pinned is None:
             raise ValueError(f"unknown virtual model '{name[:160]}'; no enabled deployment has that id on this router")
         return pinned.strategy, pinned
-    alias = build_aliases(router.config).get(name)
+    alias = build_aliases(router.config, images=images).get(name)
     if alias is None:
         raise ValueError(f"unknown virtual model '{name}'; query the model list for available aliases")
     return alias.strategy, alias

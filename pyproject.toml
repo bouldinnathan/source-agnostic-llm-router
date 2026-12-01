@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "source-agnostic-llm-router"
-version = "0.10.0"
+version = "0.12.0"
 description = "Self-provisioning LLM gateway with capability routing, failover, MCP, and Home Assistant support"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,8 +24,10 @@ classifiers = [
 dependencies = [
   "httpx>=0.27,<1",
   "mcp>=2,<3",
+  "python-multipart>=0.0.22,<1",
   "starlette>=0.38,<2",
   "uvicorn>=0.30,<1",
+  "websockets>=15,<17",
   "tomli>=2,<3; python_version < '3.11'",
 ]
 

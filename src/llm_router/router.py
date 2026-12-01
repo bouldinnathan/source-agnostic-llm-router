@@ -183,6 +183,8 @@ class LLMRouter:
             if relay and sent:
                 await self._record_request(success=False, rerouted=len(failures) > 1, failure_kinds=failure_kinds)
                 raise StreamInterrupted(outcome.failure, sent)
+            if not outcome.failure.failover:
+                break
 
         await self._record_request(success=False, rerouted=len(failures) > 1, failure_kinds=failure_kinds)
         raise AllModelsFailed(failures)
@@ -212,6 +214,7 @@ class LLMRouter:
             inferred_capabilities=decision.inferred_capabilities,
             tool_calls=outcome.result.tool_calls,
             upstream_router=dict(via) if isinstance(via, Mapping) else None,
+            images=outcome.result.images,
         )
 
     async def _attempt_stream(
@@ -253,12 +256,13 @@ class LLMRouter:
             except UpstreamError as exc:
                 failure = UpstreamFailure(
                     deployment=model.id, endpoint=model.endpoint, reason=exc.reason,
-                    retryable=exc.retryable, status_code=exc.status_code, kind=exc.kind,
+                    retryable=exc.retryable, status_code=exc.status_code, kind=exc.kind, failover=exc.failover,
                 )
             except Exception as exc:  # Custom adapters must not crash the MCP process.
                 failure = UpstreamFailure(
                     deployment=model.id, endpoint=model.endpoint,
                     reason=f"Adapter failure: {type(exc).__name__}", retryable=False, kind="adapter",
+                    failover=request.image is None,
                 )
             latency_ms = (time.perf_counter() - started) * 1_000
             if failure is None:
@@ -306,7 +310,7 @@ class LLMRouter:
     def _race_participants(self, request: QueryRequest, decision: RoutingDecision) -> tuple[RouteCandidate, ...]:
         """Decide whether this request is one of the periodic all-replica races."""
         settings = self._settings
-        if not settings.race_replicas or request.preferred_endpoints:
+        if request.image is not None or not settings.race_replicas or request.preferred_endpoints:
             return ()
         group = replica_group(decision.candidates[0].model)
         members = tuple(

@@ -16,6 +16,7 @@ import httpx
 
 from .adapters import BUILTIN_ADAPTERS
 from .errors import UpstreamError
+from .images import COMFYUI_ADAPTER
 from .schema import EndpointConfig, RouterConfig
 
 
@@ -106,6 +107,8 @@ def _metadata_path(endpoint: EndpointConfig) -> tuple[str, str] | None:
         return ("/models" if base_path.endswith("/v1") else "/v1/models"), "data"
     if endpoint.adapter in {"gemini", "gemini-generate"}:
         return "/models", "models"
+    if endpoint.adapter == COMFYUI_ADAPTER:
+        return "/system_stats", "devices"
     return None
 
 

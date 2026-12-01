@@ -44,7 +44,7 @@ class ModelAlias:
         )
 
 
-def build_aliases(config: RouterConfig) -> dict[str, ModelAlias]:
+def build_aliases(config: RouterConfig, *, images: bool = False) -> dict[str, ModelAlias]:
     """Expose HA, preferred-machine, and strict-machine aliases for each group.
 
     Ambiguous names are omitted, leaving the other aliases usable. Names depend
@@ -53,19 +53,19 @@ def build_aliases(config: RouterConfig) -> dict[str, ModelAlias]:
     names that need an explicit, distinct ``replica_group`` or ``machine_id``.
     """
 
-    return _catalog(config)[0]
+    return _catalog(config, images=images)[0]
 
 
 def alias_conflicts(config: RouterConfig) -> tuple[str, ...]:
     """Return generated alias names omitted because they are ambiguous."""
 
-    return _catalog(config)[1]
+    return tuple(sorted(set(_catalog(config, images=False)[1]) | set(_catalog(config, images=True)[1])))
 
 
-def _catalog(config: RouterConfig) -> tuple[dict[str, ModelAlias], tuple[str, ...]]:
+def _catalog(config: RouterConfig, *, images: bool) -> tuple[dict[str, ModelAlias], tuple[str, ...]]:
     groups: dict[str, list[ModelConfig]] = {}
     for model in config.models:
-        if model.enabled:
+        if model.enabled and bool(model.image_workflows) == images:
             groups.setdefault(replica_group_key(model), []).append(model)
 
     aliases: dict[str, ModelAlias] = {}
@@ -111,10 +111,10 @@ def _catalog(config: RouterConfig) -> tuple[dict[str, ModelAlias], tuple[str, ..
     return dict(sorted(aliases.items())), tuple(sorted(conflicts))
 
 
-def deployment_alias(config: RouterConfig, deployment_id: str) -> ModelAlias | None:
+def deployment_alias(config: RouterConfig, deployment_id: str, *, images: bool = False) -> ModelAlias | None:
     """The alias that pins a request to one enabled deployment by id, or None."""
     for model in config.models:
-        if model.id == deployment_id and model.enabled:
+        if model.id == deployment_id and model.enabled and bool(model.image_workflows) == images:
             return ModelAlias(
                 name=DEPLOYMENT_PREFIX + deployment_id,
                 strategy="latency",

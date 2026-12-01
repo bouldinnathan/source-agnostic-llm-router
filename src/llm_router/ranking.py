@@ -34,7 +34,10 @@ class Ranker:
             raise ConfigError(f"Unknown routing strategy '{strategy}'. Choose one of: {choices}")
 
         required = normalize_capabilities(request.required_capabilities)
-        inferred = infer_capabilities(request.prompt_text, tools_present=bool(request.tools))
+        inferred = (
+            infer_capabilities(request.prompt_text, tools_present=bool(request.tools))
+            if request.image is None else ()
+        )
         desired = tuple(dict.fromkeys((*required, *inferred)))
         excluded: dict[str, tuple[str, ...]] = {}
         eligible: list[ModelConfig] = []
@@ -149,6 +152,15 @@ class Ranker:
             reasons.append("circuit breaker open")
         if not self.runtime.endpoint_available(model.endpoint):
             reasons.append("endpoint health check failed")
+        if request.image is not None:
+            workflow = model.image_workflows.get(request.image.operation)
+            if workflow is None:
+                reasons.append(f"no image {request.image.operation} workflow")
+            elif (shortfall := workflow.exclusion(request.image)) is not None:
+                reasons.append(shortfall)
+            return reasons
+        if model.image_workflows:
+            return [*reasons, "image workflow deployment"]
         required_context = max(
             request.estimated_input_tokens + request.max_tokens,
             request.min_context_window or 0,
@@ -189,7 +201,7 @@ class Ranker:
 
     @staticmethod
     def _estimated_cost(model: ModelConfig, request: QueryRequest) -> float | None:
-        if model.input_cost_per_million is None or model.output_cost_per_million is None:
+        if request.image is not None or model.input_cost_per_million is None or model.output_cost_per_million is None:
             return None
         return (
             request.estimated_input_tokens * model.input_cost_per_million

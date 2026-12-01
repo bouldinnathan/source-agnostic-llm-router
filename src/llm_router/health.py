@@ -11,6 +11,7 @@ import httpx
 from .adapters import BUILTIN_ADAPTERS
 from .adapters.base import BaseHTTPAdapter
 from .errors import UpstreamError
+from .images import COMFYUI_ADAPTER
 from .runtime import RuntimeRegistry
 from .schema import EndpointConfig, RouterConfig
 
@@ -91,6 +92,8 @@ def _probe_path(endpoint: EndpointConfig) -> tuple[str | None, str | None]:
         return ("/models" if base_path.endswith("/v1") else "/v1/models"), "data"
     if endpoint.adapter in {"gemini", "gemini-generate"}:
         return "/models", "models"
+    if endpoint.adapter == COMFYUI_ADAPTER:
+        return "/system_stats", "devices"
     return None, None
 
 

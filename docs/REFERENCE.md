@@ -949,6 +949,90 @@ a model loads or a long entity list is evaluated. Home Assistant sees virtual mo
 
 The gateway also serves OpenAI-compatible `GET /v1/models` and `POST /v1/chat/completions`, the OpenAI Responses API at `POST /v1/responses`, the Anthropic Messages API at `POST /v1/messages` (with `POST /v1/messages/count_tokens`), plus health and diagnostics at `/healthz` and authenticated `/router/status`.
 
+### ComfyUI image generation and editing
+
+Configure a `comfyui` endpoint pointing to the root of a self-hosted ComfyUI
+server. Export a generation or editing workflow using ComfyUI's **Export (API)**
+option and place the JSON beside `router.toml`. Each image deployment binds the
+request parameters to inputs in that workflow. The graph controls checkpoint,
+sampler, and quality. Use workflows and checkpoint files installed on the target
+GPU. [ComfyUI workflow API](https://docs.comfy.org/development/comfyui-server/comms_routes)
+
+```toml
+[endpoints.image-gpu]
+adapter = "comfyui"
+base_url = "http://image-gpu.home.arpa:8188"
+machine_id = "image-gpu"
+max_concurrent_requests = 1
+timeout_seconds = 180
+
+[[models]]
+id = "artist-image-gpu"
+endpoint = "image-gpu"
+upstream_model = "artist"
+tags = ["local"]
+
+[models.image_workflows.generate]
+file = "generate.api.json"
+prompt = "6.text"
+width = "5.width"
+height = "5.height"
+batch_size = "5.batch_size"
+seed = "3.seed"
+output_node = "9"
+
+[models.image_workflows.edit]
+file = "edit.api.json"
+prompt = "6.text"
+images = ["10.image"]
+seed = "3.seed"
+output_node = "9"
+```
+
+Replace the example node IDs and input names with those in your graphs.
+`prompt` is required. Map `width` and `height` together to accept a specific
+`size`, or send `"auto"` to keep the graph's dimensions. `batch_size`
+enables `n` greater than one. When mapped, `seed` gets a new value per job.
+`output_node` selects a Save Image or Preview Image node. When it is omitted,
+the router reads image outputs from the workflow in the order ComfyUI returns
+them. The `images` array maps edit uploads to Load Image inputs in order. An
+optional `mask` binding can point to a separate Load Image input wired to
+the workflow's mask processing. Configure `[endpoints.image-gpu.auth]` with
+`scheme = "bearer"` and `key_env` when using a token-protected backend.
+
+In **Open WebUI**, add an OpenAI-compatible image connection using
+`http://ROUTER_IP:8088/v1`, the gateway key, and an explicit model ID such as
+`auto:image` or `artist-ha`. Select generation, editing, or both according to
+the workflows you configured. Leave size on **Auto** for fixed-size workflows.
+[Open WebUI image connections](https://docs.openwebui.com/features/chat-conversations/image-generation-and-editing/)
+
+- `POST /v1/images/generations` accepts JSON with `prompt`, optional `model`,
+  `size`, `n`, and `output_format`.
+- `POST /v1/images/edits` accepts multipart `image` or repeated `image[]` uploads
+  and an optional PNG `mask`, along with the same fields. JSON clients can send
+  `images` as an array of `{"image_url": "data:image/png;base64,..."}` objects
+  and an optional `mask` object in the same format.
+- Both return the finished images as `data[].b64_json`, with the chosen
+  deployment in `router`. Supported image formats are PNG, JPEG, and WebP.
+  The requested output format must match the graph's output. Images are limited
+  to 16 MiB each and 32 MiB per request or combined output. The image endpoints
+  use whole results and base64 responses.
+
+Image aliases use the same `-ha`, preferred-machine, and `-nofailover`
+conventions as chat. Configure a deployment on each ComfyUI server for
+failover. A shared `replica_group` or `upstream_model` gives them one HA alias.
+`X-LLM-Router-Session` can prefer the last successful image deployment for that
+session. Edits carry their own input images. The routing choice can help keep
+the checkpoint warm on one GPU.
+
+The router probes `/system_stats` for health, submits to `/prompt`, and uses
+`/ws` completion events with `/history/{prompt_id}` polling as a fallback.
+It fetches finished images through `/view`. It tries another deployment after
+a rejected submission or confirmed workflow failure. A timeout or lost response
+with an uncertain job state ends the request without starting a duplicate.
+The backend manages uploaded and generated files. Image deployments are reached
+through configured ComfyUI endpoints, while router peers publish the chat fleet.
+
 ### Agent clients: Claude Code, Codex, Hermes, OpenClaw and others
 
 Every client dialect reaches every backend. The router translates each inbound
@@ -1260,7 +1344,7 @@ Hard constraints filter deployments before scoring:
 
 The selected strategy weights normalized quality, task-capability match, observed reliability, latency, estimated request cost, active load, and configured priority. Prompt classification is a local heuristic and only creates soft preferences. Explicit `required_capabilities` remain hard requirements.
 
-Built-in adapters are `openai-responses`, `openai-chat`/`openai-compatible`, `anthropic-messages`, `gemini-generate`, `ollama-chat`, and `generic-json`. A third-party adapter can register the `llm_router.adapters` entry-point group or be referenced as `package.module:AdapterClass`; it implements async `complete(endpoint, model, request)` and returns `llm_router.schema.UpstreamResult`.
+Built-in adapters are `openai-responses`, `openai-chat`/`openai-compatible`, `anthropic-messages`, `gemini-generate`, `ollama-chat`, `comfyui`, and `generic-json`. A third-party adapter can register the `llm_router.adapters` entry-point group or be referenced as `package.module:AdapterClass`; it implements async `complete(endpoint, model, request)` and returns `llm_router.schema.UpstreamResult`.
 
 ## Operational notes
 

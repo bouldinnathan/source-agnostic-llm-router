@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .errors import ConfigError
+from .images import COMFYUI_ADAPTER, load_image_workflows
 from .schema import (
     DEFAULT_STRATEGIES,
     AuthConfig,
@@ -150,6 +151,20 @@ def config_from_mapping(payload: Mapping[str, Any], *, source_path: str | None =
         if not isinstance(tags_value, list) or not all(isinstance(tag, str) for tag in tags_value):
             raise ConfigError(f"{location}.tags must be an array of strings")
 
+        image_workflows = {}
+        if endpoints[endpoint].adapter == COMFYUI_ADAPTER:
+            image_workflows = load_image_workflows(
+                raw.get("image_workflows"),
+                directory=Path(source_path).parent if source_path else Path.cwd(),
+                location=f"{location}.image_workflows",
+            )
+            capabilities.update({
+                "image_generation" if operation == "generate" else "image_edit": 1.0
+                for operation in image_workflows
+            })
+        elif "image_workflows" in raw:
+            raise ConfigError(f"{location}.image_workflows requires the comfyui adapter")
+
         models.append(
             ModelConfig(
                 id=model_id,
@@ -182,6 +197,7 @@ def config_from_mapping(payload: Mapping[str, Any], *, source_path: str | None =
                 ),
                 tags=tuple(dict.fromkeys(tag.strip() for tag in tags_value if tag.strip())),
                 replica_group=_optional_nonempty_string(raw, "replica_group", location),
+                image_workflows=image_workflows,
             )
         )
 

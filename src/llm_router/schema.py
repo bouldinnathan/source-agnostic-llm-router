@@ -7,6 +7,7 @@ import math
 from typing import Any, Mapping, Sequence
 
 from .errors import RequestError
+from .images import ImageJob, ImageWorkflow
 
 
 DEFAULT_STRATEGIES: dict[str, dict[str, float]] = {
@@ -104,6 +105,7 @@ class ModelConfig:
     routing_weight: float = 1.0
     tags: tuple[str, ...] = ()
     replica_group: str | None = None
+    image_workflows: Mapping[str, ImageWorkflow] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,7 +160,7 @@ def whole_number(name: str, value: Any) -> int | None:
 
 @dataclass(frozen=True, slots=True)
 class QueryRequest:
-    """A provider-neutral chat request plus routing constraints."""
+    """A provider-neutral inference request plus routing constraints."""
 
     messages: tuple[Mapping[str, Any], ...]
     required_capabilities: tuple[str, ...] = ()
@@ -188,6 +190,7 @@ class QueryRequest:
     # Routers this request has passed through, this one included, for the
     # X-LLM-Router-Hops header on backend requests; 0 means "not a gateway".
     hops: int = 0
+    image: ImageJob | None = None
 
     def __post_init__(self) -> None:
         if not self.messages:
@@ -362,6 +365,7 @@ class UpstreamResult:
     raw: Mapping[str, Any] | None = None
     tool_calls: tuple[Mapping[str, Any], ...] = ()
     first_token_ms: float | None = None
+    images: tuple[bytes, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -379,6 +383,7 @@ class RoutedCompletion:
     # The routing block a peer gateway returned, when the answer came through
     # one: which deployment behind it actually answered.
     upstream_router: Mapping[str, Any] | None = None
+    images: tuple[bytes, ...] = ()
 
     def routing_block(self) -> dict[str, Any]:
         """The ``router`` object clients see: what answered, and through which peer if any."""

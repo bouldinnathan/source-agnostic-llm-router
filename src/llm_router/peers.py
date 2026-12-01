@@ -135,7 +135,7 @@ def fleet_listing(router: Any, *, version: str) -> dict[str, Any]:
     runtime = router.runtime
     deployments: list[dict[str, Any]] = []
     for model in config.models:
-        if not model.enabled:
+        if not model.enabled or model.image_workflows:
             continue
         endpoint = config.endpoints.get(model.endpoint)
         if endpoint is None:
@@ -176,7 +176,7 @@ def machine_available(router: Any, machine: str) -> bool | None:
     wanted = _slug(machine)
     known = False
     for model in router.config.models:
-        if not model.enabled:
+        if not model.enabled or model.image_workflows:
             continue
         endpoint = router.config.endpoints.get(model.endpoint)
         if endpoint is None or _slug(endpoint.machine_id or endpoint.name) != wanted:
