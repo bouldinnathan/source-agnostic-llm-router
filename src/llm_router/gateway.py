@@ -39,6 +39,11 @@ from .metrics import MetricsStore
 from .peers import fleet_listing, hops_from_header, machine_available
 from .routing_settings import FIELDS as ROUTING_SETTING_FIELDS, RoutingSettings, RoutingSettingsStore, validate_settings
 from .provisioning import OllamaProvisioner, ProvisioningReport, ProvisioningSettings
+from .protocol_http import HTTP_PROTOCOL_ROUTES
+from .protocol_routing import credentials_available
+from .protocol_translation import TRANSLATION_ROUTES
+from .protocol_websocket import WEBSOCKET_PROTOCOL_ROUTES
+from .protocols import NATIVE_OPERATIONS
 from .public_status import public_summary
 from .router import LLMRouter
 from .schema import QueryRequest, RoutedCompletion, RouterConfig, whole_number
@@ -51,8 +56,9 @@ from .wire import (
     AnthropicRelay, ResponsesRelay, anthropic_completion, anthropic_error, anthropic_query_fields,
     anthropic_session_hint, anthropic_token_estimate, responses_completion, responses_error, responses_query_fields,
 )
+from .wyoming_gateway import WyomingGateway
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 # A streaming client hears from the router at least this often while a backend
 # is silent (loading a model, evaluating a long prompt), so idle-connection
 # timeouts in proxies and client libraries do not cut a slow start short.
@@ -376,6 +382,10 @@ class RouterGateway:
             model.enabled
             and self._router.runtime.is_available(model.id)
             and self._router.runtime.endpoint_available(model.endpoint)
+            and (
+                self._router.config.endpoints[model.endpoint].adapter not in NATIVE_OPERATIONS
+                or credentials_available(self._router.config.endpoints[model.endpoint])
+            )
             for model in self._router.config.models
         )
         if self._router is None:
@@ -696,17 +706,20 @@ def create_app(
     )
     updates = update_controller if update_controller is not None else UpdateController()
     inference_jobs = InferenceJobs(inference_test_runner if inference_test_runner is not None else run_inference_checks)
+    wyoming = WyomingGateway(service)
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
         saved_task = None
         try:
             await service.start()
+            await wyoming.start()
             # Existing saved addresses from older installs are enrolled at startup.
             await automatic_host_check()
             saved_task = asyncio.create_task(saved_host_loop(), name="llm-router-saved-hosts")
             yield
         finally:
+            await wyoming.close()
             await inference_jobs.close()
             if saved_task is not None:
                 saved_task.cancel()
@@ -1584,6 +1597,9 @@ def create_app(
         Route("/v1/responses", openai_responses, methods=["POST"]),
         Route("/v1/messages", anthropic_messages, methods=["POST"]),
         Route("/v1/messages/count_tokens", anthropic_count_tokens, methods=["POST"]),
+        *HTTP_PROTOCOL_ROUTES,
+        *TRANSLATION_ROUTES,
+        *WEBSOCKET_PROTOCOL_ROUTES,
     ]
     app = Starlette(routes=routes, lifespan=lifespan)
     app.add_middleware(RedactStatusQueryKey)
@@ -1885,6 +1901,7 @@ def _ollama_models(router: LLMRouter) -> list[dict[str, Any]]:
     def largest_context(name: str) -> int:
         members = aliases[name].models if name in aliases else tuple(
             model for model in router.config.models if not model.image_workflows
+            and router.config.endpoints[model.endpoint].adapter not in NATIVE_OPERATIONS
         )
         return max((model.context_window for model in members if model.enabled), default=8192)
     return [

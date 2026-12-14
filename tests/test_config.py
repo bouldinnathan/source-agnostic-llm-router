@@ -9,11 +9,14 @@ from llm_router.config import config_from_mapping, load_config
 from llm_router.errors import ConfigError
 
 
-def test_example_config_loads_twelve_deployments() -> None:
+def test_example_config_loads_chat_and_native_protocol_deployments() -> None:
     config = load_config(Path("config/router.example.toml"))
 
-    assert len(config.endpoints) == 9
-    assert len(config.models) == 12
+    assert len(config.endpoints) == 17
+    assert len(config.models) == 25
+    assert {endpoint.adapter for endpoint in config.endpoints.values()}.issuperset({
+        "openai-audio", "openai-realtime", "gemini-live", "deepl", "google-translate", "wyoming",
+    })
     assert config.policy.default_strategy == "quality"
     assert all(not model.enabled for model in config.models)
 

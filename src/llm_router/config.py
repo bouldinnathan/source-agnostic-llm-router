@@ -13,6 +13,7 @@ from typing import Any, Mapping
 
 from .errors import ConfigError
 from .images import COMFYUI_ADAPTER, load_image_workflows
+from .protocols import NATIVE_OPERATIONS
 from .schema import (
     DEFAULT_STRATEGIES,
     AuthConfig,
@@ -88,11 +89,20 @@ def config_from_mapping(payload: Mapping[str, Any], *, source_path: str | None =
         key_env = auth_raw.get("key_env", raw.get("api_key_env"))
         if key_env is not None and not isinstance(key_env, str):
             raise ConfigError(f"endpoints.{name}.auth.key_env must be a string")
+        auth_defaults = {
+            "deepl": {"scheme": "header", "prefix": "DeepL-Auth-Key "},
+            "google-translate": {"scheme": "query"},
+            "gemini-live": {"scheme": "query"},
+            "wyoming": {"scheme": "none"},
+        }.get(adapter, {})
         auth = AuthConfig(
             key_env=key_env,
-            scheme=_optional_string(auth_raw, "scheme", f"endpoints.{name}.auth"),
+            scheme=_optional_string(auth_raw, "scheme", f"endpoints.{name}.auth") or auth_defaults.get("scheme"),
             header=_optional_string(auth_raw, "header", f"endpoints.{name}.auth"),
-            prefix=_optional_string(auth_raw, "prefix", f"endpoints.{name}.auth"),
+            prefix=(
+                _optional_string(auth_raw, "prefix", f"endpoints.{name}.auth")
+                if "prefix" in auth_raw else auth_defaults.get("prefix")
+            ),
             query_param=_optional_string(auth_raw, "query_param", f"endpoints.{name}.auth"),
         )
         headers_raw = _mapping(raw.get("headers", {}), f"endpoints.{name}.headers")
@@ -164,6 +174,13 @@ def config_from_mapping(payload: Mapping[str, Any], *, source_path: str | None =
             })
         elif "image_workflows" in raw:
             raise ConfigError(f"{location}.image_workflows requires the comfyui adapter")
+
+        operations = NATIVE_OPERATIONS.get(endpoints[endpoint].adapter)
+        if operations:
+            if len(operations) == 1:
+                capabilities.setdefault(next(iter(operations)), 1.0)
+            elif not any(capabilities.get(operation, 0) > 0 for operation in operations):
+                raise ConfigError(f"{location}.capabilities must enable one of: {', '.join(sorted(operations))}")
 
         models.append(
             ModelConfig(

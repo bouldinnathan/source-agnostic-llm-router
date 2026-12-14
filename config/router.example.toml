@@ -275,3 +275,131 @@ enabled = false
 # images = ["10.image"]
 # seed = "3.seed"
 # output_node = "9"
+
+# Native audio, live voice, and translation deployments. Enable the examples
+# you want to use and set their credential environment variables. For Wyoming,
+# check that the corresponding services are reachable on your network.
+[endpoints.openai-audio-api]
+adapter = "openai-audio"
+base_url = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"
+
+[endpoints.openai-voice-api]
+adapter = "openai-realtime"
+base_url = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"
+
+[endpoints.gemini-live-api]
+adapter = "gemini-live"
+base_url = "https://generativelanguage.googleapis.com"
+api_key_env = "GEMINI_API_KEY"
+
+[endpoints.deepl-api]
+adapter = "deepl"
+base_url = "https://api-free.deepl.com"
+api_key_env = "DEEPL_API_KEY"
+
+[endpoints.google-translation-api]
+adapter = "google-translate"
+base_url = "https://translation.googleapis.com"
+api_key_env = "GOOGLE_TRANSLATE_API_KEY"
+
+[endpoints.wyoming-whisper]
+adapter = "wyoming"
+base_url = "tcp://127.0.0.1:10300"
+
+[endpoints.wyoming-piper]
+adapter = "wyoming"
+base_url = "tcp://127.0.0.1:10200"
+
+[endpoints.wyoming-openwakeword]
+adapter = "wyoming"
+base_url = "tcp://127.0.0.1:10400"
+
+[[models]]
+id = "openai-file-transcription"
+endpoint = "openai-audio-api"
+upstream_model = "gpt-transcribe"
+capabilities = { transcription = true }
+enabled = false
+
+[[models]]
+id = "openai-file-translation"
+endpoint = "openai-audio-api"
+upstream_model = "whisper-1"
+capabilities = { audio_translation = true }
+enabled = false
+
+[[models]]
+id = "openai-text-to-speech"
+endpoint = "openai-audio-api"
+upstream_model = "gpt-4o-mini-tts"
+capabilities = { speech = true }
+enabled = false
+
+[[models]]
+id = "openai-realtime-voice"
+endpoint = "openai-voice-api"
+upstream_model = "gpt-realtime-2.1"
+capabilities = { realtime = true }
+enabled = false
+
+[[models]]
+id = "openai-realtime-transcription"
+endpoint = "openai-voice-api"
+upstream_model = "gpt-live-transcribe"
+capabilities = { realtime_transcription = true }
+enabled = false
+
+[[models]]
+id = "openai-realtime-translation"
+endpoint = "openai-voice-api"
+upstream_model = "gpt-realtime-translate"
+capabilities = { realtime_translation = true }
+enabled = false
+
+[[models]]
+id = "openai-live-voice"
+endpoint = "openai-voice-api"
+upstream_model = "gpt-live-1.1"
+capabilities = { openai_live = true }
+enabled = false
+
+[[models]]
+id = "gemini-live-voice"
+endpoint = "gemini-live-api"
+upstream_model = "gemini-4-live"
+enabled = false
+
+[[models]]
+id = "deepl-translation"
+endpoint = "deepl-api"
+upstream_model = "deepl"
+enabled = false
+
+[[models]]
+id = "google-cloud-translation"
+endpoint = "google-translation-api"
+upstream_model = "google-cloud-translation"
+enabled = false
+
+[[models]]
+id = "local-whisper"
+endpoint = "wyoming-whisper"
+upstream_model = "faster-whisper"
+capabilities = { wyoming_asr = true }
+enabled = false
+
+[[models]]
+id = "local-piper"
+endpoint = "wyoming-piper"
+upstream_model = "piper"
+capabilities = { wyoming_tts = true }
+enabled = false
+
+[[models]]
+id = "local-openwakeword"
+endpoint = "wyoming-openwakeword"
+upstream_model = "openwakeword"
+capabilities = { wyoming_wake = true }
+enabled = false

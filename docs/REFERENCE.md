@@ -1033,10 +1033,75 @@ with an uncertain job state ends the request without starting a duplicate.
 The backend manages uploaded and generated files. Image deployments are reached
 through configured ComfyUI endpoints, while router peers publish the chat fleet.
 
+### Audio, live voice, and translation routing
+
+The [example configuration](../config/router.example.toml) includes native
+protocol backends. Enable the deployments you want to use. Each deployment
+uses the usual availability, priority, replica, and circuit-breaker settings.
+Cloud deployments need the credential named by their endpoint. Use the gateway
+key as a Bearer token. Gemini and
+Google Cloud clients can send it as `x-goog-api-key`, and DeepL clients can use
+`Authorization: DeepL-Auth-Key <gateway-key>`.
+
+| Protocol | Gateway entry point | Backend adapter |
+| --- | --- | --- |
+| OpenAI file transcription or translation | `POST /v1/audio/transcriptions` or `/v1/audio/translations` with a multipart `file` | `openai-audio` |
+| OpenAI text-to-speech | `POST /v1/audio/speech` with JSON `input`, `voice`, and optional `model` | `openai-audio` |
+| OpenAI Realtime voice and transcription | WebSocket `/v1/realtime`. Set `intent=transcription` for transcription | `openai-realtime` |
+| OpenAI live speech translation | WebSocket `/v1/realtime/translations`, or `POST /v1/realtime/translations/calls` for WebRTC | `openai-realtime` |
+| OpenAI WebRTC and GPT-Live | `POST /v1/realtime/calls` with multipart `sdp` and `session`, or `application/sdp`. `/v1/live/sessions` accepts GPT-Live JSON for WebRTC and also supports WebSocket sessions | `openai-realtime` |
+| Gemini native requests | `POST /v1beta/models/{model}:generateContent` or `:streamGenerateContent` | `gemini-generate` |
+| Gemini Live | WebSocket `/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent` | `gemini-live` |
+| DeepL text translation | `POST /v2/translate` | `deepl` |
+| Google Cloud Translation Basic | `POST /language/translate/v2` | `google-translate` |
+| Wyoming | TCP listener enabled by `LLM_ROUTER_WYOMING_PORT` | `wyoming` |
+
+For `openai-audio`, enable each model's `transcription`, `speech`, or
+`audio_translation` capability. For `openai-realtime`, enable `realtime`,
+`realtime_transcription`, `realtime_translation`, or `openai_live`. The sample
+includes legacy OpenAI audio models for `/v1/audio/speech` and
+`/v1/audio/translations`. An OpenAI-compatible service implementing those
+routes can also be configured as an `openai-audio` backend.
+[OpenAI file transcription](https://developers.openai.com/api/docs/guides/speech-to-text)
+· [OpenAI speech](https://developers.openai.com/api/docs/guides/text-to-speech)
+
+Use `auto` to rank eligible deployments, a configured upstream name or HA
+alias to select a group, or `deployment:<id>` to pin a single deployment. The
+`X-LLM-Router-Model` request header overrides the model in the request. The
+`X-LLM-Router-Deployment` response header identifies the backend on HTTP calls.
+Gemini Live reads the model from its opening `setup` message. OpenAI GPT-Live
+reads it from `session.start` on WebSocket connections. Sessions stay on the
+selected backend once established. A Realtime sideband connection using
+`call_id` can pin the deployment from the corresponding WebRTC response.
+
+WebRTC media travels directly to the upstream selected during SDP exchange.
+For translation, send the target language in `session.audio.output.language`
+or use `?target_language=es` with an `application/sdp` offer. The
+`/v1/realtime/client_secrets` and `/v1/realtime/translations/client_secrets`
+routes require a configured gateway key and return short-lived credentials for
+direct use with the selected upstream.
+
+Plain-text requests can fail over between DeepL and Google Cloud Translation.
+Set `format` to `text` on the Google API to allow that fallback. Requests with
+provider-specific settings such as glossaries or HTML handling stay with
+their provider. For a paid DeepL account, configure
+`https://api.deepl.com` in place of the sample's free-tier host.
+
+For Wyoming, configure a `tcp://host:port` backend with the program name it
+advertises in `describe`. Use `wyoming_asr`, `wyoming_tts`, or `wyoming_wake`
+to declare the program's operation. Set `LLM_ROUTER_WYOMING_PORT=10700` to enable
+the listener and set `LLM_ROUTER_WYOMING_HOST` to the router's private interface
+address if Home Assistant runs on a different machine. Wyoming uses unauthenticated
+TCP. Add the router host and listener port to Home Assistant's Wyoming
+integration. Replicas of a program should offer the same voices or wake words.
+The router can try another backend before handing off a stream.
+[Wyoming protocol](https://github.com/OHF-Voice/wyoming)
+· [Home Assistant Wyoming integration](https://www.home-assistant.io/integrations/wyoming/)
+
 ### Agent clients: Claude Code, Codex, Hermes, OpenClaw and others
 
-Every client dialect reaches every backend. The router translates each inbound
-API into its neutral request, so a Claude Code session, a Codex session, and a
+The chat gateway translates requests from these clients into a common format,
+so a Claude Code session, a Codex session, and a
 Home Assistant conversation can all be served by the same Ollama or LM Studio
 models, with the same aliases, failover, streaming, heartbeats, session
 affinity, and traffic accounting.

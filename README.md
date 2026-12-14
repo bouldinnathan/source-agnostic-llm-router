@@ -135,6 +135,10 @@ The MCP server exposes `route_llm_query`, `ask_best_llm`, `list_llm_models`, `ll
 
 ## Configuration
 
+The gateway also routes OpenAI Audio and Realtime, Gemini Live, DeepL, Google
+Cloud Translation, and Wyoming. See [audio, live voice, and translation routing](docs/REFERENCE.md#audio-live-voice-and-translation-routing)
+for API paths and backend settings.
+
 `router.env` holds the service environment: address, port, key, discovery URLs, provider keys, and provisioning limits. [`config/router.env.example`](config/router.env.example) lists every setting. `router.toml` in the same directory adds explicit endpoints, model metadata, prices, priorities, and `replica_group` declarations; see [`config/router.example.toml`](config/router.example.toml) and [`config/router.ha.example.toml`](config/router.ha.example.toml). Discovery works without any config file.
 
 ## Full documentation

@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from .aliases import replica_group_key
 from .analyze import infer_capabilities, normalize_capabilities
 from .errors import ConfigError, NoEligibleModel
+from .protocols import NATIVE_OPERATIONS
 from .runtime import RuntimeRegistry
 from .schema import (
     ModelConfig,
@@ -27,7 +28,7 @@ class Ranker:
         self.prefer_fastest = False
         self.prefer_first_token = False
 
-    def rank(self, request: QueryRequest) -> RoutingDecision:
+    def rank(self, request: QueryRequest, *, native: bool = False) -> RoutingDecision:
         strategy = request.strategy or self.config.policy.default_strategy
         if strategy not in self.config.policy.strategies:
             choices = ", ".join(sorted(self.config.policy.strategies))
@@ -36,14 +37,14 @@ class Ranker:
         required = normalize_capabilities(request.required_capabilities)
         inferred = (
             infer_capabilities(request.prompt_text, tools_present=bool(request.tools))
-            if request.image is None else ()
+            if request.image is None and not native else ()
         )
         desired = tuple(dict.fromkeys((*required, *inferred)))
         excluded: dict[str, tuple[str, ...]] = {}
         eligible: list[ModelConfig] = []
 
         for model in self.config.models:
-            reasons = self._exclusion_reasons(model, request, required)
+            reasons = self._exclusion_reasons(model, request, required, native=native)
             if reasons:
                 excluded[model.id] = tuple(reasons)
             else:
@@ -55,7 +56,7 @@ class Ranker:
                 {key: list(value) for key, value in excluded.items()},
             )
 
-        costs = {model.id: self._estimated_cost(model, request) for model in eligible}
+        costs = {model.id: None if native else self._estimated_cost(model, request) for model in eligible}
         latencies = {model.id: self.runtime.observed_latency(model) for model in eligible}
         priorities = {model.id: float(model.priority) for model in eligible}
         cost_utility = _inverse_utilities(costs)
@@ -138,6 +139,8 @@ class Ranker:
         model: ModelConfig,
         request: QueryRequest,
         required: tuple[str, ...],
+        *,
+        native: bool,
     ) -> list[str]:
         reasons: list[str] = []
         if not model.enabled:
@@ -152,6 +155,10 @@ class Ranker:
             reasons.append("circuit breaker open")
         if not self.runtime.endpoint_available(model.endpoint):
             reasons.append("endpoint health check failed")
+        if native:
+            return reasons  # The protocol caller already filtered by operation and provider.
+        if self.config.endpoints[model.endpoint].adapter in NATIVE_OPERATIONS:
+            return [*reasons, "dedicated protocol deployment"]
         if request.image is not None:
             workflow = model.image_workflows.get(request.image.operation)
             if workflow is None:

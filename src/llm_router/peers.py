@@ -30,6 +30,7 @@ from typing import Any, Iterable, Mapping
 from urllib.parse import quote, urlparse
 
 from .adapters.base import HOP_HEADER
+from .protocols import NATIVE_OPERATIONS
 from .aliases import DEPLOYMENT_PREFIX, _slug as _alias_slug
 from .schema import AuthConfig, EndpointConfig, ModelConfig
 
@@ -138,7 +139,7 @@ def fleet_listing(router: Any, *, version: str) -> dict[str, Any]:
         if not model.enabled or model.image_workflows:
             continue
         endpoint = config.endpoints.get(model.endpoint)
-        if endpoint is None:
+        if endpoint is None or endpoint.adapter in NATIVE_OPERATIONS:
             continue
         origin = endpoint.options.get("peer_origin")
         inherited = endpoint.options.get("peer_via") or ()
